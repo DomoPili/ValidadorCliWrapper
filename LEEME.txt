@@ -2,9 +2,8 @@ REVISIÓN DE FIRMAS ELECTRÓNICAS
 
 Antes de empezar, la computadora necesita:
   - Windows de 64 bits
-  - FirmaEC instalado (en C:\Program Files\FirmaEC)
   - Conexión a internet (para consultar la revocación de certificados)
-No hace falta instalar Python, Java ni Tesseract.
+No hace falta instalar nada: FirmaEC, Java, Python y Tesseract vienen incluidos.
 
 Cómo usarlo:
   1. Clic derecho en RevisionFirmas.zip > "Extraer todo". No lo abra desde dentro del zip.

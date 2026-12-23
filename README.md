@@ -48,8 +48,10 @@ python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install pyinstaller
 powershell -ExecutionPolicy Bypass -File .\empaquetar.ps1
 ```
-Crea `dist\RevisionFirmas.zip`, que incluye Python y Tesseract. La otra computadora solo necesita
-FirmaEC instalado (se usa su Java). Instrucciones para quien lo recibe: `LEEME.txt`.
+Crea `dist\RevisionFirmas.zip`, que incluye Python, Tesseract y la librería y el Java del FirmaEC
+instalado en esta computadora. La otra computadora no necesita instalar nada. Para actualizar la
+versión de FirmaEC del paquete, actualícela aquí y vuelva a generarlo.
+Instrucciones para quien lo recibe: `LEEME.txt`.
 
 ## Línea de comandos
 ```powershell

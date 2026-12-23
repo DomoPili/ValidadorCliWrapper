@@ -16,7 +16,10 @@ EMPAQUETADO = getattr(sys, "frozen", False)  # True dentro de RevisionFirmas.exe
 PROJECT_ROOT = Path(sys.executable).parent if EMPAQUETADO else Path(__file__).resolve().parents[2]
 JAVA_SOURCE = PROJECT_ROOT / "src" / "java" / "main" / "ValidadorCliWrapper.java"
 BUILD_DIR = PROJECT_ROOT / "build"
-FIRMAEC_JAR = Path(os.environ.get("FIRMAEC_JAR", r"C:\Program Files\FirmaEC\cliente-jar-with-dependencies.jar"))
+_CARPETA_FIRMAEC = Path(r"C:\Program Files\FirmaEC")
+if EMPAQUETADO and (PROJECT_ROOT / "firmaec").is_dir():
+    _CARPETA_FIRMAEC = PROJECT_ROOT / "firmaec"  # copia incluida en el paquete
+FIRMAEC_JAR = Path(os.environ.get("FIRMAEC_JAR", _CARPETA_FIRMAEC / "cliente-jar-with-dependencies.jar"))
 SIN_VENTANA = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
@@ -36,14 +39,14 @@ def _buscar_jdk() -> Path:
 def compilar_wrapper() -> Path:
     """Devuelve el java.exe a usar, compilando antes el puente Java si hace falta.
 
-    El ejecutable trae el puente ya compilado y usa el Java que viene con FirmaEC.
+    El ejecutable trae el puente ya compilado, su copia de FirmaEC y el Java de FirmaEC.
     """
     if not FIRMAEC_JAR.exists():
         raise FileNotFoundError(f"No se encontro FirmaEC. Falta el archivo: {FIRMAEC_JAR}")
     if EMPAQUETADO:
         java = FIRMAEC_JAR.parent / "jre" / "bin" / "java.exe"
         if not java.exists():
-            raise FileNotFoundError(f"No se encontro el Java de FirmaEC: {java}. Reinstale FirmaEC.")
+            raise FileNotFoundError(f"No se encontro el Java de FirmaEC: {java}. Vuelva a extraer el paquete completo.")
         return java
     jdk = _buscar_jdk()
     BUILD_DIR.mkdir(parents=True, exist_ok=True)
