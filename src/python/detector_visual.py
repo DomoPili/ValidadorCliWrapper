@@ -18,6 +18,7 @@ from __future__ import annotations
 import math
 import os
 import re
+import sys
 import unicodedata
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -74,6 +75,10 @@ def configurar_tesseract() -> str | None:
     if pytesseract is None:
         return None
     ruta = os.environ.get("TESSERACT_CMD") or r"C:\Program Files\Tesseract-OCR\tesseract.exe"
+    incluido = Path(sys.executable).parent / "tesseract"
+    if getattr(sys, "frozen", False) and (incluido / "tesseract.exe").exists():
+        ruta = str(incluido / "tesseract.exe")
+        os.environ["TESSDATA_PREFIX"] = str(incluido / "tessdata")
     if Path(ruta).exists():
         pytesseract.pytesseract.tesseract_cmd = ruta
     try:

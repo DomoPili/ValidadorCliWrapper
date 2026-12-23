@@ -43,6 +43,14 @@ python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 ```
 
+## Generar el paquete para otra computadora
+```powershell
+.\.venv\Scripts\python.exe -m pip install pyinstaller
+powershell -ExecutionPolicy Bypass -File .\empaquetar.ps1
+```
+Crea `dist\RevisionFirmas.zip`, que incluye Python y Tesseract. La otra computadora solo necesita
+FirmaEC instalado (se usa su Java). Instrucciones para quien lo recibe: `LEEME.txt`.
+
 ## Línea de comandos
 ```powershell
 .\.venv\Scripts\python.exe src\python\batch_validador.py "C:\ruta\carpeta" -o C:\ruta\salida

@@ -1,5 +1,7 @@
 # Java
 build/
+dist/
+*.spec
 *.class
 *.jar
 

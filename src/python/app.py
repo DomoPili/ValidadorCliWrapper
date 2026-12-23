@@ -6,6 +6,7 @@ import ctypes
 import multiprocessing
 import os
 import queue
+import sys
 import threading
 import tkinter as tk
 import traceback
@@ -256,7 +257,8 @@ class Aplicacion(tk.Tk):
         except RevisionCancelada:
             self.cola.put(("cancelado", None))
         except Exception as exc:
-            traceback.print_exc()
+            if sys.stderr:  # el ejecutable no tiene consola
+                traceback.print_exc()
             self.cola.put(("error", f"{type(exc).__name__}: {exc}"))
 
     def _atender(self) -> None:
@@ -344,6 +346,9 @@ def main() -> None:
         ctypes.windll.shcore.SetProcessDpiAwareness(1)
     except (AttributeError, OSError):
         pass
+    if len(sys.argv) > 2 and sys.argv[1] == "--revisar":  # sin ventana: RevisionFirmas.exe --revisar CARPETA...
+        revisar(sys.argv[2:])
+        return
     Aplicacion().mainloop()
 
 

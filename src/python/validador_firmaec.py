@@ -12,7 +12,8 @@ import threading
 from pathlib import Path
 from typing import Any
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
+EMPAQUETADO = getattr(sys, "frozen", False)  # True dentro de RevisionFirmas.exe
+PROJECT_ROOT = Path(sys.executable).parent if EMPAQUETADO else Path(__file__).resolve().parents[2]
 JAVA_SOURCE = PROJECT_ROOT / "src" / "java" / "main" / "ValidadorCliWrapper.java"
 BUILD_DIR = PROJECT_ROOT / "build"
 FIRMAEC_JAR = Path(os.environ.get("FIRMAEC_JAR", r"C:\Program Files\FirmaEC\cliente-jar-with-dependencies.jar"))
@@ -33,9 +34,17 @@ def _buscar_jdk() -> Path:
 
 
 def compilar_wrapper() -> Path:
-    """Compila el puente Java si cambio el codigo fuente o se actualizo FirmaEC."""
+    """Devuelve el java.exe a usar, compilando antes el puente Java si hace falta.
+
+    El ejecutable trae el puente ya compilado y usa el Java que viene con FirmaEC.
+    """
     if not FIRMAEC_JAR.exists():
         raise FileNotFoundError(f"No se encontro FirmaEC. Falta el archivo: {FIRMAEC_JAR}")
+    if EMPAQUETADO:
+        java = FIRMAEC_JAR.parent / "jre" / "bin" / "java.exe"
+        if not java.exists():
+            raise FileNotFoundError(f"No se encontro el Java de FirmaEC: {java}. Reinstale FirmaEC.")
+        return java
     jdk = _buscar_jdk()
     BUILD_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -43,7 +52,7 @@ def compilar_wrapper() -> Path:
     huella = f"{jar.st_size}:{jar.st_mtime_ns}:{fuente.st_size}:{fuente.st_mtime_ns}"
     marca = BUILD_DIR / "compilado.txt"
     if (BUILD_DIR / "ValidadorCliWrapper.class").exists() and marca.exists() and marca.read_text() == huella:
-        return jdk
+        return jdk / "java.exe"
 
     proc = subprocess.run(
         [str(jdk / "javac.exe"), "-encoding", "UTF-8", "-cp", str(FIRMAEC_JAR), "-d", str(BUILD_DIR), str(JAVA_SOURCE)],
@@ -58,7 +67,7 @@ def compilar_wrapper() -> Path:
             f"haya cambiado su libreria.\n{proc.stderr.strip()}"
         )
     marca.write_text(huella)
-    return jdk
+    return jdk / "java.exe"
 
 
 class MotorFirmaEC:
@@ -66,7 +75,7 @@ class MotorFirmaEC:
 
     def __init__(self, timeout: int = 180) -> None:
         self.timeout = timeout
-        self.jdk = compilar_wrapper()
+        self.java = compilar_wrapper()
         self._proc: subprocess.Popen | None = None
         self._respuestas: queue.Queue = queue.Queue()
 
@@ -74,7 +83,7 @@ class MotorFirmaEC:
         self._respuestas = queue.Queue()
         self._proc = subprocess.Popen(
             [
-                str(self.jdk / "java.exe"),
+                str(self.java),
                 "-Djava.awt.headless=true",
                 "-cp",
                 f"{BUILD_DIR}{os.pathsep}{FIRMAEC_JAR}",

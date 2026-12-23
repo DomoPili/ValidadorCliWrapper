@@ -1,0 +1,23 @@
+REVISIÓN DE FIRMAS ELECTRÓNICAS
+
+Antes de empezar, la computadora necesita:
+  - Windows de 64 bits
+  - FirmaEC instalado (en C:\Program Files\FirmaEC)
+  - Conexión a internet (para consultar la revocación de certificados)
+No hace falta instalar Python, Java ni Tesseract.
+
+Cómo usarlo:
+  1. Clic derecho en RevisionFirmas.zip > "Extraer todo". No lo abra desde dentro del zip.
+  2. Abrir la carpeta RevisionFirmas y hacer doble clic en RevisionFirmas.exe.
+     Si Windows muestra "Windows protegió su PC": "Más información" > "Ejecutar de todas formas".
+     (Aparece porque el programa no está firmado por un editor registrado.)
+  3. Agregar las carpetas con los documentos y pulsar REALIZAR REVISIÓN.
+
+No mueva RevisionFirmas.exe fuera de su carpeta: necesita los archivos que lo acompañan.
+
+Resultados:
+  - Reporte_Firmas_<carpeta>.xlsx dentro de cada carpeta revisada.
+  - Reporte_General_Firmas_<fecha>.xlsx en la carpeta de salida.
+
+Los documentos con estado REVISAR deben comprobarse a simple vista. Un escaneo muy borroso
+puede aparecer como SIN FIRMA DIGITAL aunque tenga un sello dibujado.
