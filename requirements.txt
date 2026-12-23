@@ -1,0 +1,8 @@
+numpy
+opencv-python
+openpyxl
+pillow
+pypdf
+pypdfium2
+pytesseract
+zxing-cpp

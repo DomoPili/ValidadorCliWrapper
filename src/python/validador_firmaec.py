@@ -1,169 +1,145 @@
+"""Acceso a la libreria de FirmaEC a traves del puente Java (ValidadorCliWrapper)."""
+
 from __future__ import annotations
 
 import argparse
 import json
+import os
+import queue
 import subprocess
 import sys
+import threading
 from pathlib import Path
 from typing import Any
 
-
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
-DEFAULT_JAVA_SOURCE = PROJECT_ROOT / "src" / "java" / "main" / "ValidadorCliWrapper.java"
-DEFAULT_BUILD_DIR = PROJECT_ROOT / "build"
-DEFAULT_JAVAC_EXE = Path(r"C:\Program Files\Java\jdk-17\bin\javac.exe")
-DEFAULT_JAVA_EXE = Path(r"C:\Program Files\Java\jdk-17\bin\java.exe")
-DEFAULT_FIRMAEC_JAR = Path(r"C:\Program Files\FirmaEC\cliente-jar-with-dependencies.jar")
+JAVA_SOURCE = PROJECT_ROOT / "src" / "java" / "main" / "ValidadorCliWrapper.java"
+BUILD_DIR = PROJECT_ROOT / "build"
+FIRMAEC_JAR = Path(os.environ.get("FIRMAEC_JAR", r"C:\Program Files\FirmaEC\cliente-jar-with-dependencies.jar"))
+SIN_VENTANA = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
-def _extraer_json_de_stdout(stdout_text: str) -> str:
-    inicio = stdout_text.find("{")
-    fin = stdout_text.rfind("}")
-    if inicio == -1 or fin == -1 or fin < inicio:
-        raise ValueError(f"No se encontro un objeto JSON en stdout. Salida: {stdout_text.strip()!r}")
-    return stdout_text[inicio : fin + 1]
+def _buscar_jdk() -> Path:
+    """Carpeta bin de un JDK 17 o superior (se necesita javac)."""
+    candidatos = []
+    if os.environ.get("JAVA_HOME"):
+        candidatos.append(Path(os.environ["JAVA_HOME"]) / "bin")
+    for base in (Path(r"C:\Program Files\Java"), Path(r"C:\Program Files\Eclipse Adoptium")):
+        candidatos.extend(sorted((p / "bin" for p in base.glob("*jdk*")), reverse=True))
+    for carpeta in candidatos:
+        if (carpeta / "javac.exe").exists():
+            return carpeta
+    raise FileNotFoundError("No se encontro un JDK (javac). Instale Java JDK 17 o configure JAVA_HOME.")
 
 
-def compilar_wrapper(
-    java_source: Path = DEFAULT_JAVA_SOURCE,
-    build_dir: Path = DEFAULT_BUILD_DIR,
-    javac_exe: Path = DEFAULT_JAVAC_EXE,
-    firmaec_jar: Path = DEFAULT_FIRMAEC_JAR,
-    forzar: bool = False,
-) -> Path:
-    if not java_source.exists():
-        raise FileNotFoundError(f"No se encontro {java_source}")
-    if not javac_exe.exists():
-        raise FileNotFoundError(f"No se encontro javac en {javac_exe}")
-    if not firmaec_jar.exists():
-        raise FileNotFoundError(f"No se encontro el JAR de FirmaEC en {firmaec_jar}")
+def compilar_wrapper() -> Path:
+    """Compila el puente Java si cambio el codigo fuente o se actualizo FirmaEC."""
+    if not FIRMAEC_JAR.exists():
+        raise FileNotFoundError(f"No se encontro FirmaEC. Falta el archivo: {FIRMAEC_JAR}")
+    jdk = _buscar_jdk()
+    BUILD_DIR.mkdir(parents=True, exist_ok=True)
 
-    build_dir.mkdir(parents=True, exist_ok=True)
-    clase_compilada = build_dir / "ValidadorCliWrapper.class"
-
-    necesita_compilar = (
-        forzar
-        or not clase_compilada.exists()
-        or java_source.stat().st_mtime > clase_compilada.stat().st_mtime
-    )
-
-    if necesita_compilar:
-        cmd = [
-            str(javac_exe),
-            "-encoding",
-            "UTF-8",
-            "-cp",
-            str(firmaec_jar),
-            "-d",
-            str(build_dir),
-            str(java_source),
-        ]
-        proc = subprocess.run(
-            cmd,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            check=False,
-        )
-        if proc.returncode != 0:
-            detalle = proc.stderr.strip() or proc.stdout.strip() or "Error desconocido al compilar"
-            raise RuntimeError(f"Fallo al compilar ValidadorCliWrapper.java: {detalle}")
-
-    return build_dir
-
-
-def validar_documento(
-    documento_path: str | Path,
-    url_ocsp: str | None = None,
-    url_crl: str | None = None,
-    forzar_compilacion: bool = False,
-    java_exe: Path = DEFAULT_JAVA_EXE,
-    javac_exe: Path = DEFAULT_JAVAC_EXE,
-    firmaec_jar: Path = DEFAULT_FIRMAEC_JAR,
-    java_source: Path = DEFAULT_JAVA_SOURCE,
-    build_dir: Path = DEFAULT_BUILD_DIR,
-    timeout_seconds: int = 120,
-) -> dict[str, Any]:
-    doc = Path(documento_path).resolve()
-    if not doc.exists():
-        raise FileNotFoundError(f"No se encontro el documento: {doc}")
-    if not java_exe.exists():
-        raise FileNotFoundError(f"No se encontro java en {java_exe}")
-
-    clases_dir = compilar_wrapper(
-        java_source=java_source,
-        build_dir=build_dir,
-        javac_exe=javac_exe,
-        firmaec_jar=firmaec_jar,
-        forzar=forzar_compilacion,
-    )
-
-    classpath = f"{clases_dir};{firmaec_jar}"
-    cmd = [
-        str(java_exe),
-        "-Djava.awt.headless=true",
-        "-cp",
-        classpath,
-        "ValidadorCliWrapper",
-        str(doc),
-    ]
-
-    if url_ocsp or url_crl:
-        cmd.append(url_ocsp if url_ocsp else "")
-    if url_crl:
-        cmd.append(url_crl)
+    jar, fuente = FIRMAEC_JAR.stat(), JAVA_SOURCE.stat()
+    huella = f"{jar.st_size}:{jar.st_mtime_ns}:{fuente.st_size}:{fuente.st_mtime_ns}"
+    marca = BUILD_DIR / "compilado.txt"
+    if (BUILD_DIR / "ValidadorCliWrapper.class").exists() and marca.exists() and marca.read_text() == huella:
+        return jdk
 
     proc = subprocess.run(
-        cmd,
+        [str(jdk / "javac.exe"), "-encoding", "UTF-8", "-cp", str(FIRMAEC_JAR), "-d", str(BUILD_DIR), str(JAVA_SOURCE)],
         capture_output=True,
         text=True,
-        encoding="utf-8",
         errors="replace",
-        timeout=timeout_seconds,
-        check=False,
+        creationflags=SIN_VENTANA,
     )
-
     if proc.returncode != 0:
-        detalle = proc.stderr.strip() or proc.stdout.strip() or "Sin mensaje de error"
-        raise RuntimeError(f"Fallo en ValidadorCliWrapper (exit={proc.returncode}): {detalle}")
+        raise RuntimeError(
+            "No se pudo compilar el puente con FirmaEC. Es probable que una actualizacion de FirmaEC "
+            f"haya cambiado su libreria.\n{proc.stderr.strip()}"
+        )
+    marca.write_text(huella)
+    return jdk
 
-    salida = proc.stdout.strip()
-    if not salida:
-        err_msg = proc.stderr.strip()
-        raise ValueError(
-            "ValidadorCliWrapper no emitio contenido JSON en stdout."
-            + (f" STDERR: {err_msg}" if err_msg else "")
+
+class MotorFirmaEC:
+    """Un proceso Java que valida documentos uno tras otro (se reutiliza para ir mas rapido)."""
+
+    def __init__(self, timeout: int = 180) -> None:
+        self.timeout = timeout
+        self.jdk = compilar_wrapper()
+        self._proc: subprocess.Popen | None = None
+        self._respuestas: queue.Queue = queue.Queue()
+
+    def _iniciar(self) -> None:
+        self._respuestas = queue.Queue()
+        self._proc = subprocess.Popen(
+            [
+                str(self.jdk / "java.exe"),
+                "-Djava.awt.headless=true",
+                "-cp",
+                f"{BUILD_DIR}{os.pathsep}{FIRMAEC_JAR}",
+                "ValidadorCliWrapper",
+            ],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            encoding="utf-8",
+            errors="replace",
+            creationflags=SIN_VENTANA,
         )
 
-    json_limpio = _extraer_json_de_stdout(salida)
-    return json.loads(json_limpio)
+        def leer(proc: subprocess.Popen, destino: queue.Queue) -> None:
+            for linea in proc.stdout:
+                destino.put(linea)
+            destino.put(None)
+
+        threading.Thread(target=leer, args=(self._proc, self._respuestas), daemon=True).start()
+
+    def validar(self, documento: Path) -> dict[str, Any]:
+        if self._proc is None or self._proc.poll() is not None:
+            self._iniciar()
+        try:
+            self._proc.stdin.write(f"{documento}\n")
+            self._proc.stdin.flush()
+            linea = self._respuestas.get(timeout=self.timeout)
+        except queue.Empty:
+            self.cerrar()
+            return {"error": f"FirmaEC tardo mas de {self.timeout} segundos"}
+        except OSError as exc:
+            self.cerrar()
+            return {"error": f"Se perdio la comunicacion con FirmaEC: {exc}"}
+        if linea is None:
+            self.cerrar()
+            return {"error": "El proceso de FirmaEC se cerro inesperadamente"}
+        return json.loads(linea)
+
+    def cerrar(self) -> None:
+        if self._proc is not None:
+            self._proc.kill()
+            self._proc.wait()
+            self._proc = None
+
+
+def validar_documento(documento_path: str | Path) -> dict[str, Any]:
+    motor = MotorFirmaEC()
+    try:
+        return motor.validar(Path(documento_path).resolve())
+    finally:
+        motor.cerrar()
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(
-        description="Valida firmas de documentos PDF/XML usando el motor de FirmaEC sin interfaz grafica."
-    )
-    parser.add_argument("documento", help="Ruta al archivo .pdf o .xml firmado")
-    parser.add_argument("--ocsp", dest="url_ocsp", default=None, help="URL OCSP opcional")
-    parser.add_argument("--crl", dest="url_crl", default=None, help="URL CRL opcional")
-    parser.add_argument("--compile", action="store_true", help="Fuerza recompilar ValidadorCliWrapper.java")
-    parser.add_argument("--timeout", type=int, default=120, help="Tiempo maximo de espera en segundos")
+    parser = argparse.ArgumentParser(description="Valida un PDF o XML con la libreria de FirmaEC.")
+    parser.add_argument("documento", help="Ruta al archivo .pdf o .xml")
     args = parser.parse_args()
-
     try:
-        resultado = validar_documento(
-            documento_path=args.documento,
-            url_ocsp=args.url_ocsp,
-            url_crl=args.url_crl,
-            forzar_compilacion=args.compile,
-            timeout_seconds=args.timeout,
-        )
-        print(json.dumps(resultado, indent=2, ensure_ascii=False))
-        return 0
+        resultado = validar_documento(args.documento)
     except Exception as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
+    sys.stdout.reconfigure(encoding="utf-8")
+    print(json.dumps(resultado, indent=2, ensure_ascii=False))
+    return 1 if resultado.get("error") else 0
 
 
 if __name__ == "__main__":
