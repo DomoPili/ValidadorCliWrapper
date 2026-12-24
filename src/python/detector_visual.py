@@ -18,9 +18,11 @@ from __future__ import annotations
 import math
 import os
 import re
+import subprocess
 import sys
 import unicodedata
 from dataclasses import asdict, dataclass
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -34,6 +36,21 @@ try:
     import pytesseract
 except ImportError:  # pragma: no cover - el OCR es opcional
     pytesseract = None
+
+
+class _PopenSinVentana(subprocess.Popen):
+    """Evita que Tesseract abra una ventana de consola en cada llamada.
+
+    pytesseract no la oculta en todas sus funciones (get_languages, por ejemplo).
+    """
+
+    def __init__(self, *args, **kwargs):
+        kwargs["creationflags"] = kwargs.get("creationflags", 0) | subprocess.CREATE_NO_WINDOW
+        super().__init__(*args, **kwargs)
+
+
+if os.name == "nt":
+    subprocess.Popen = _PopenSinVentana
 
 DPI = 250
 MAX_PAGINAS = 40
@@ -70,6 +87,7 @@ def normalizar_nombre(nombre: str) -> set[str]:
     return set(re.findall(r"[A-Z]+", texto))
 
 
+@lru_cache(maxsize=None)  # se consulta una sola vez por proceso
 def configurar_tesseract() -> str | None:
     """Devuelve el idioma OCR disponible, o None si Tesseract no esta instalado."""
     if pytesseract is None:

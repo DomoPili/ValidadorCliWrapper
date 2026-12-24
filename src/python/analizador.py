@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import ctypes
 import json
 import os
+import subprocess
 import threading
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor, as_completed
 from dataclasses import asdict, dataclass, field
@@ -108,6 +110,15 @@ def descubrir(raices: list[Path]) -> tuple[list[Documento], list[Path]]:
             else:
                 otros.append(ruta)
     return documentos, otros
+
+
+def _bajar_prioridad() -> None:
+    """Prioridad "por debajo de lo normal"; la heredan los procesos de Tesseract."""
+    if os.name == "nt":
+        kernel = ctypes.windll.kernel32
+        kernel.GetCurrentProcess.restype = ctypes.c_void_p
+        kernel.SetPriorityClass.argtypes = [ctypes.c_void_p, ctypes.c_ulong]
+        kernel.SetPriorityClass(kernel.GetCurrentProcess(), subprocess.BELOW_NORMAL_PRIORITY_CLASS)
 
 
 def _inspeccionar(ruta: str, firmado: bool, buscar_sellos: bool, usar_ocr: bool):
@@ -273,8 +284,9 @@ def revisar(
 
     # 2) Tipo de documento y sellos dibujados, en paralelo.
     os.environ["OMP_THREAD_LIMIT"] = "1"
-    trabajadores = max(1, min(8, (os.cpu_count() or 2) - 1))
-    procesos = ProcessPoolExecutor(max_workers=trabajadores)
+    # Se usa la mitad del equipo y con prioridad baja para poder seguir trabajando mientras revisa.
+    trabajadores = max(1, min(4, (os.cpu_count() or 2) // 2))
+    procesos = ProcessPoolExecutor(max_workers=trabajadores, initializer=_bajar_prioridad)
     try:
         futuros = {
             procesos.submit(_inspeccionar, str(d.ruta), bool(d.firmas), buscar_sellos, usar_ocr): d

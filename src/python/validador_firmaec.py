@@ -97,7 +97,8 @@ class MotorFirmaEC:
             stderr=subprocess.DEVNULL,
             encoding="utf-8",
             errors="replace",
-            creationflags=SIN_VENTANA,
+            # Prioridad baja para no dejar el equipo sin respuesta durante la revision.
+            creationflags=SIN_VENTANA | getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0),
         )
 
         def leer(proc: subprocess.Popen, destino: queue.Queue) -> None:
